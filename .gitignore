@@ -1,0 +1,25 @@
+# Віртуальне оточення
+venv/
+/venv/
+
+# Кеш Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Файли IDE/редакторів (хороша практика на майбутнє)
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+
+# Специфічні файли Windows
+Thumbs.db
+desktop.ini
+
+# Локальні скрипти запуску
+*.bat
+*.lnk
