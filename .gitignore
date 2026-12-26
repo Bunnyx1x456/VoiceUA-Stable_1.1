@@ -23,3 +23,8 @@ desktop.ini
 # Локальні скрипти запуску
 *.bat
 *.lnk
+
+# Файли, які створює застосунок
+output.txt
+output.wav
+settings.json

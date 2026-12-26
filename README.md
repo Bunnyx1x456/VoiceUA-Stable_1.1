@@ -13,31 +13,40 @@
 
 ## 🚀 Встановлення та запуск
 
+Знадобляться:
+
+* [Python 3.10](https://www.python.org/downloads/): бібліотека `Coqui TTS` не працює з Python 3.12 і новішими версіями.
+* [FFmpeg](https://ffmpeg.org/download.html), доданий у `PATH`.
+* Для Windows — [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/), бо `Coqui TTS` збирається під час встановлення.
+
 1. **Клонуйте репозиторій:**
 
    ```bash
-   git clone https://github.com/TVOIE_IMIA/TVOIA_NAZVA_REPO.git
-   cd Vasha_Nazva_Repozitoriyu
+   git clone https://github.com/Bunnyx1x456/VoiceUA-Stable_1.1.git
+   cd VoiceUA-Stable_1.1
    ```
+
 2. **Створіть та активуйте віртуальне оточення:**
 
    ```bash
    # Для Windows
-   python -m venv venv
+   py -3.10 -m venv venv
    venv\Scripts\activate
    ```
+
 3. **Встановіть залежності:**
 
    ```bash
    pip install -r requirements.txt
    ```
 
-   *Примітка: для коректної роботи `ffmpeg` та `whisper` може знадобитись встановлення додаткових системних залежностей (наприклад, самого FFmpeg).*
 4. **Запустіть застосунок:**
 
    ```bash
    python main.py
    ```
+
+   *Під час першої обробки відео застосунок завантажить моделі розпізнавання та синтезу мовлення (близько 600 МБ), тому потрібен інтернет.*
 
 5. **Графічний інтерфейс системи:**
 
@@ -52,6 +61,10 @@
 * Google Translate API - для перекладу
 * Coqui TTS - для Text-to-Speech
 * FFmpeg - для роботи з відео
+
+## 🌱 Розвиток ідеї
+
+Наступний крок — браузерне розширення [voice-over-translation](https://github.com/Bunnyx1x456/voice-over-translation), яке перекладає й озвучує відео прямо під час перегляду.
 
 ---
 

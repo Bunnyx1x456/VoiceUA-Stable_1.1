@@ -1,13 +1,19 @@
 import os
+import re
 import json
 import webbrowser
 import threading
+from fractions import Fraction
+from tkinter import messagebox
 import customtkinter
 from PIL import Image, ImageTk, ImageSequence
 import ffmpeg
 import whisper
 from googletrans import Translator
 from TTS.api import TTS
+
+# Застосунок можна запускати з будь-якої папки
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
 
 class Video:
@@ -17,8 +23,38 @@ class Video:
         self.probe = ffmpeg.probe(file_path)
         self.file_size = os.path.getsize(file_path)
         self.duration = float(self.probe["format"]["duration"])
-        self.fps = eval(self.probe['streams'][0]['r_frame_rate'])
-        self.resolution = (int(self.probe['streams'][0]['width']), int(self.probe['streams'][0]['height']))
+        # Першою у файлі може бути звукова доріжка, а не зображення
+        stream = next((s for s in self.probe['streams'] if s['codec_type'] == 'video'), None)
+        if stream is None:
+            raise ValueError("У файлі немає відео.")
+        self.fps = round(float(Fraction(stream['r_frame_rate'])), 2)
+        self.resolution = (int(stream['width']), int(stream['height']))
+
+
+def split_text(text, limit=4500):
+    """Ділить текст на частини по реченнях: Google Translate приймає до 5000 символів за раз."""
+    chunks = [""]
+    for sentence in re.split(r'(?<=[.!?…。！？])\s*', ' '.join(text.split())):
+        # Речення, довше за ліміт, доводиться різати
+        for i in range(0, len(sentence), limit):
+            piece = sentence[i:i + limit]
+            if len(chunks[-1]) + len(piece) + 1 > limit:
+                chunks.append("")
+            chunks[-1] = f"{chunks[-1]} {piece}".strip()
+    return [chunk for chunk in chunks if chunk]
+
+
+def translate_chunk(text, target_language):
+    """Перекладає частину тексту. Речення, які Google залишив без перекладу, перекладає окремо."""
+    translator = Translator()
+    result = translator.translate(text, dest=target_language)
+    sentences = [part.text for part in result.parts]
+    if result.src != target_language:
+        sentences = [
+            translator.translate(sentence, dest=target_language).text if sentence in text else sentence
+            for sentence in sentences
+        ]
+    return ' '.join(sentences)
 
 
 class App(customtkinter.CTk):
@@ -40,14 +76,13 @@ class App(customtkinter.CTk):
         self.change_appearance(self.appearance.get())
 
         self.video = None
-        customtkinter.set_appearance_mode(self.settings['appearance'])
         self.create_widgets()
 
     def create_widgets(self):
         """Створює всі віджети застосунку."""
         # Іконки
         self.settings_img = self.load_image("icons/settings.ico", size=(32, 32))
-        self.ofd_button_img = self.load_image("icons/ofd_button.png", size=(68, 60))
+        self.ofd_button_img = self.load_image("icons/oFD_button.png", size=(68, 60))
         self.back_button_img = self.load_image("icons/back_button.png", size=(64, 64))
         self.save_button_img = self.load_image("icons/save_button.png", size=(52, 52))
         self.logotype = self.load_image("icons/logo.ico", size=(256, 256))
@@ -95,7 +130,7 @@ class App(customtkinter.CTk):
             height=80,
             corner_radius=30,
             image=self.settings_img,
-            command=self.settings_button
+            command=self.open_settings
         )
         self.settings_button.grid(row=0, column=0, padx=(25, 0), pady=16)
 
@@ -133,7 +168,7 @@ class App(customtkinter.CTk):
         self.start_button.grid(row=0, column=3, padx=25, pady=16)
         
 
-    def settings_button(self):
+    def open_settings(self):
         """Відкриває вікно налаштувань."""
         self.withdraw()
         settings_window = customtkinter.CTkToplevel()
@@ -305,7 +340,7 @@ class App(customtkinter.CTk):
     def load_settings(self):
         """Завантажує налаштування з файлу settings.json."""
         try:
-            with open('settings.json', 'r') as f:
+            with open('settings.json', 'r', encoding='utf-8') as f:
                 self.settings = json.load(f)
         except FileNotFoundError:
             self.settings = {
@@ -318,7 +353,7 @@ class App(customtkinter.CTk):
 
     def save_settings(self):
         """Зберігає налаштування у файл settings.json."""
-        with open('settings.json', 'w') as f:
+        with open('settings.json', 'w', encoding='utf-8') as f:
             json.dump({
                 "appearance": self.appearance.get(),
                 "language": self.language.get(),
@@ -343,26 +378,50 @@ class App(customtkinter.CTk):
             filetypes=[("Відеофайли", "*.mp4 *.avi *.mov")]
         )
         if file_path:
-            self.video = Video(file_path)
-            self.info_label.configure(
+            try:
+                self.video = Video(file_path)
+            except Exception as e:
+                messagebox.showerror("Помилка", f"Не вдалося відкрити відео:\n{e}")
+                return
+            self.show_video_info("Збереження, шлях:")
+            self.start_button.configure(state="normal", text="Розпочати")
+
+    def show_video_info(self, last_step):
+        """Показує характеристики відео та етапи обробки."""
+        width, height = self.video.resolution
+        self.info_label.configure(
             text=f"""1. Інформація про відео:
 Шлях: {self.video.file_path}
 Розмір: {self.video.file_size} байт
 Тривалість: {self.video.duration} сек
-Кількість кадрів: {self.video.fps} к/сек
-Розширення: {self.video.resolution}
+Частота кадрів: {self.video.fps} к/сек
+Роздільна здатність: {width}×{height}
 
 2. Оцифрування мовлення.
 3. Переклад тексту.
 4. Синтез мовлення.
 5. Заміна мовлення.
-6. Збереження, шлях:"""
+6. {last_step}"""
         )
-            self.start_button.configure(state="normal", text="Розпочати")
 
     def handle_start(self):
         """Запускає процес обробки відео в окремому потоці."""
-        threading.Thread(target=self.process_video, daemon=True).start()
+        # Друге натискання запустило б ще одну обробку тих самих файлів
+        self.start_button.configure(state="disabled")
+        self.open_file_dialog_button.configure(state="disabled")
+        threading.Thread(target=self.run_processing, daemon=True).start()
+
+    def run_processing(self):
+        """Обробляє відео та показує помилку, якщо щось пішло не так."""
+        try:
+            self.process_video()
+        except Exception as e:
+            print(f"Помилка обробки: {e}")
+            self.progressbar_label.configure(text="  Помилка")
+            messagebox.showerror("Помилка", f"Не вдалося обробити відео:\n{e}")
+        finally:
+            self.start_button.configure(state="normal")
+            self.open_file_dialog_button.configure(state="normal")
 
     def process_video(self):
         """Обробляє відео послідовно."""
@@ -392,7 +451,9 @@ class App(customtkinter.CTk):
             webbrowser.open(self.video.file_path)
         model = whisper.load_model("small")
         result = model.transcribe(self.video.file_path)
-        with open("output.txt", "w") as text_file:
+        if not result["text"].strip():
+            raise ValueError("У відео не знайдено мовлення.")
+        with open("output.txt", "w", encoding="utf-8") as text_file:
             text_file.write(result["text"])
 
     def translate_text(self):
@@ -402,20 +463,18 @@ class App(customtkinter.CTk):
             "English": 'en'
         }
         target_language = language_options.get(self.language.get(), 'uk')
-        while True:
+        with open('output.txt', 'r', encoding='utf-8') as file:
+            chunks = split_text(file.read())
+        translated = []
+        while len(translated) < len(chunks):
             try:
-                with open('output.txt', 'r+') as file:
-                    text = file.read().replace('\n', ' ')
-                    translator = Translator().translate(text, dest=target_language)
-                    file.seek(0)
-                    file.truncate()
-                    file.write(translator.text)
-                break
+                translated.append(translate_chunk(chunks[len(translated)], target_language))
             except Exception as e:
-                print(f"Помилка з'єднання: {e}")
-                if customtkinter.CTkInputDialog(text="Відсутнє з'єднання з інтернетом.\nПеревірте з'єднання та натисніть OK.", 
-                                                font=("Inter", 22, "bold", "italic"), title="Помилка").get_input() == "OK":
-                    continue
+                print(f"Помилка перекладу: {e}")
+                if not messagebox.askretrycancel("Помилка", "Не вдалося перекласти текст.\nПеревірте з'єднання з інтернетом."):
+                    raise
+        with open('output.txt', 'w', encoding='utf-8') as file:
+            file.write(' '.join(translated))
 
     def synthesize_speech(self):
         """Синтезує мовлення з перекладеного тексту."""
@@ -424,10 +483,10 @@ class App(customtkinter.CTk):
             "English": "tts_models/en/ljspeech/tacotron2-DDC"
         }
         tts_model = tts_model_options.get(self.language.get(), "tts_models/uk/mai/vits")
-        with open('output.txt', 'r') as file:
+        with open('output.txt', 'r', encoding='utf-8') as file:
             text = file.read()
         tts = TTS(model_name=tts_model)
-        tts.tts_to_file(text, filename="output.wav")
+        tts.tts_to_file(text, file_path="output.wav")
 
     def save_video(self):
         """Зберігає нове відео з перекладеною озвучкою."""
@@ -441,25 +500,12 @@ class App(customtkinter.CTk):
                 input_video['v'], input_audio, save_path,
                 vcodec='copy', acodec='aac', strict='experimental'
             ).run(overwrite_output=True)
-            self.info_label.configure(
-                text=f"""1. Інформація про відео:
-Шлях: {self.video.file_path}
-Розмір: {self.video.file_size} байт
-Тривалість: {self.video.duration} сек
-Кількість кадрів: {self.video.fps} к/сек
-Розширення: {self.video.resolution}
-
-2. Оцифрування мовлення.
-3. Переклад тексту.
-4. Синтез мовлення.
-5. Заміна мовлення.
-6. Відео збережено успішно, шлях: {save_path}"""
-            )
-        if self.auto_play_videos_var.get():
-            webbrowser.open(save_path)
+            self.show_video_info(f"Відео збережено успішно, шлях: {save_path}")
+            if self.auto_play_videos_var.get():
+                webbrowser.open(save_path)
 
     def cleanup_files(self):
-        """Видаляє тимчасові файли."""  
+        """Видаляє тимчасові файли."""
         if not self.delete_temp_files.get():
             try:
                 os.remove("output.txt")
